@@ -16,7 +16,7 @@ Hay dos tipos de Excel de horas programadas en la BD:
 
 Qué se compara (por número de documento, para UN mes elegido):
 
-    Reporte  : "Horas Formación Titulada Etapa Lectiva" (+ "Etapa Productiva"
+    Sofia Plus (reporte) : "Horas Formación Titulada Etapa Lectiva" (+ "Etapa Productiva"
                si viene en el reporte)
     SVP      : tipo "HORAS ASOCIADAS A GRUPOS" del mes elegido
 
@@ -28,15 +28,14 @@ NO entran en la diferencia: se muestran como columnas informativas.
 El reporte no trae el mes, por eso el mes se recibe como parámetro.
 
 Además de la diferencia, el Excel de salida indica para cada instructor la
-ACCIÓN a seguir y las HORAS POR SUBIR (lo que le falta al reporte para llegar a
-lo programado en SVP).
+ACCIÓN a seguir y la COMPARACIÓN DE HORAS (SVP frente a Sofia Plus).
 
 Estados posibles por instructor:
     COINCIDE        horas iguales en ambos
-    REPORTE > SVP   el reporte tiene más horas que SVP
-    REPORTE < SVP   el reporte tiene menos horas que SVP (hay más horas en SVP)
-    SOLO EN REPORTE el documento no aparece en SVP para ese mes
-    SOLO EN SVP     el documento no aparece en el reporte
+    SOFIA PLUS > SVP   Sofia Plus tiene más horas que SVP
+    SOFIA PLUS < SVP   Sofia Plus tiene menos horas que SVP (hay más horas en SVP)
+    SOLO EN SOFIA PLUS el documento no aparece en SVP para ese mes
+    SOLO EN SVP        el documento no aparece en Sofia Plus
 """
 
 from __future__ import annotations
@@ -63,9 +62,9 @@ EXTENSIONES_BD = (".xlsx", ".xlsm")
 
 # Estados (texto exacto que se escribe en el Excel)
 COINCIDE = "COINCIDE"
-REPORTE_MAYOR = "REPORTE > SVP"
-REPORTE_MENOR = "REPORTE < SVP"
-SOLO_REPORTE = "SOLO EN REPORTE"
+REPORTE_MAYOR = "SOFIA PLUS > SVP"
+REPORTE_MENOR = "SOFIA PLUS < SVP"
+SOLO_REPORTE = "SOLO EN SOFIA PLUS"
 SOLO_BD = "SOLO EN SVP"
 
 _ORDEN_ESTADOS = {
@@ -89,8 +88,8 @@ _TIPO_POR_DEFECTO = "HORAS ASOCIADAS A GRUPOS"
 # Acciones (texto exacto que se escribe en el Excel)
 ACCION_OK = "OK"
 ACCION_SUBIR = "Hay más horas en SVP que en el reporte de Sofia Plus"
-ACCION_SUBIR_TODAS = "SUBIR HORAS (no aparece en el reporte)"
-ACCION_REVISAR_EXCESO = "REVISAR: el reporte tiene más horas que SVP"
+ACCION_SUBIR_TODAS = "SUBIR HORAS (no aparece en Sofia Plus)"
+ACCION_REVISAR_EXCESO = "REVISAR: Sofia Plus tiene más horas que SVP"
 ACCION_REVISAR_SOLO_REPORTE = "REVISAR: no tiene horas programadas en SVP"
 
 
@@ -438,6 +437,15 @@ def comparar(df_reporte: pd.DataFrame, df_bd: pd.DataFrame) -> pd.DataFrame:
 
     m["horas_por_subir"] = m.apply(_por_subir, axis=1)
 
+    # Comparativo de horas (texto): SVP frente a Sofia Plus
+    def _comparacion(r):
+        def f(v):
+            return "—" if pd.isna(v) else str(_num(v))
+        op = {COINCIDE: "=", REPORTE_MENOR: ">", REPORTE_MAYOR: "<"}.get(r["estado"], "vs")
+        return f"SVP {f(r['grupos_bd'])} {op} Sofia Plus {f(r['titulada_reporte'])}"
+
+    m["comparacion"] = m.apply(_comparacion, axis=1)
+
     m["_orden"] = m["estado"].map(_ORDEN_ESTADOS)
     m["_abs"] = m["diferencia"].map(lambda x: abs(float(x)) if x is not None and pd.notna(x) else 0.0)
     m["_nombre"] = m["nombre_reporte"].fillna(m["nombre_bd"]).fillna("")
@@ -475,13 +483,13 @@ def _escribir_excel(df: pd.DataFrame, resumen_filas: list[tuple], ruta: Path) ->
     # ---- Comparativo
     ws2 = wb.create_sheet("Comparativo")
     encabezados = [
-        "DOCUMENTO", "NOMBRE (REPORTE)", "NOMBRE (SVP)", "TIPO VINCULACIÓN",
+        "DOCUMENTO", "NOMBRE (SOFIA PLUS)", "NOMBRE (SVP)", "TIPO VINCULACIÓN",
         "ORIGEN (SVP)",
-        "HORAS FORMACIÓN TITULADA (REPORTE)", "HORAS ASOCIADAS A GRUPOS (SVP)",
-        "DIFERENCIA (REPORTE - SVP)", "ESTADO", "HORAS POR SUBIR", "ACCIÓN",
+        "HORAS FORMACIÓN TITULADA (SOFIA PLUS)", "HORAS ASOCIADAS A GRUPOS (SVP)",
+        "DIFERENCIA (SOFIA PLUS - SVP)", "ESTADO", "COMPARACIÓN DE HORAS", "ACCIÓN",
         "HORAS INASISTENCIA (SVP)", "OTRAS HORAS (SVP)",
-        "HORAS FORMACIÓN COMPLEMENTARIA (REPORTE)", "HORAS ADICIONALES (REPORTE)",
-        "TOTAL HORAS INSTRUCTOR (REPORTE)", "ARCHIVO(S) SVP",
+        "HORAS FORMACIÓN COMPLEMENTARIA (SOFIA PLUS)", "HORAS ADICIONALES (SOFIA PLUS)",
+        "TOTAL HORAS INSTRUCTOR (SOFIA PLUS)", "ARCHIVO(S) SVP",
     ]
     ws2.append(encabezados)
     for c in ws2[1]:
@@ -508,7 +516,7 @@ def _escribir_excel(df: pd.DataFrame, resumen_filas: list[tuple], ruta: Path) ->
             None if solo_rep else num(r["grupos_bd"]),
             num(r["diferencia"]),
             r["estado"],
-            num(r["horas_por_subir"]),
+            _vacio(r["comparacion"]),
             r["accion"],
             None if solo_rep else num(r["inasistencia_bd"]),
             None if solo_rep else num(r["otras_bd"]),
@@ -521,11 +529,11 @@ def _escribir_excel(df: pd.DataFrame, resumen_filas: list[tuple], ruta: Path) ->
         color = PatternFill("solid", fgColor=_COLOR_ESTADO[r["estado"]])
         for c in ws2[ws2.max_row]:
             c.border = _BORDE
-        for col_color in (8, 9, 10, 11):  # diferencia, estado, horas por subir, acción
+        for col_color in (8, 9, 10, 11):  # diferencia, estado, comparación de horas, acción
             ws2.cell(row=ws2.max_row, column=col_color).fill = color
         ws2.cell(row=ws2.max_row, column=1).number_format = "@"
 
-    anchos = [15, 34, 34, 26, 15, 18, 18, 16, 18, 14, 40, 14, 12, 20, 16, 18, 38]
+    anchos = [15, 34, 34, 26, 15, 18, 18, 16, 18, 30, 52, 14, 12, 20, 16, 18, 38]
     for i, a in enumerate(anchos, start=1):
         ws2.column_dimensions[get_column_letter(i)].width = a
     ws2.freeze_panes = "C2"
@@ -615,15 +623,15 @@ def procesar(
     resumen = [
         ("COMPARATIVO DE HORAS DE INSTRUCTORES",),
         ("Mes comparado", nombre_mes),
-        ("Reporte", Path(archivo_reporte).name),
+        ("Reporte Sofia Plus", Path(archivo_reporte).name),
         ("Excels de SVP usados", ", ".join(info["archivos_usados"])),
         ("",),
         ("Cómo se compara",),
-        ("Reporte", "Horas Formación Titulada (Etapa Lectiva + Etapa Productiva)"),
+        ("Sofia Plus", "Horas Formación Titulada (Etapa Lectiva + Etapa Productiva)"),
         ("SVP", "HORAS ASOCIADAS A GRUPOS (del mes)"),
         ("",),
         ("Resultado",),
-        ("Instructores en el reporte", resultado["total_instructores_reporte"]),
+        ("Instructores en Sofia Plus", resultado["total_instructores_reporte"]),
         ("Instructores en SVP (mes)", resultado["total_instructores_bd"]),
         (COINCIDE, resultado["total_coinciden"]),
         (REPORTE_MAYOR, resultado["total_reporte_mayor"]),
@@ -631,14 +639,11 @@ def procesar(
         (SOLO_REPORTE, resultado["total_solo_reporte"]),
         (SOLO_BD, resultado["total_solo_bd"]),
         ("",),
-        ("Instructores a los que hay que subir horas", n_por_subir),
-        ("Total de horas por subir", horas_por_subir),
-        ("",),
-        ("Total horas formación titulada (todo el reporte)", horas_rep),
+        ("Total horas formación titulada (todo Sofia Plus)", horas_rep),
         ("Total horas asociadas a grupos (todo SVP del mes)", horas_bd),
     ]
     if por_vinc:
-        resumen += [("",), ("SOLO EN REPORTE por tipo de vinculación",)]
+        resumen += [("",), ("SOLO EN SOFIA PLUS por tipo de vinculación",)]
         resumen += [(k, int(v)) for k, v in por_vinc.items()]
     avisos = []
     if info["omitidos"]:
@@ -646,7 +651,7 @@ def procesar(
     if info["documentos_en_varios_archivos"]:
         avisos.append(("Documentos presentes en varios Excels de SVP (se sumaron)", ", ".join(info["documentos_en_varios_archivos"])))
     if repetidos_reporte:
-        avisos.append(("Documentos repetidos en el reporte (se sumaron)", ", ".join(repetidos_reporte)))
+        avisos.append(("Documentos repetidos en Sofia Plus (se sumaron)", ", ".join(repetidos_reporte)))
     if info["tipos_no_reconocidos"]:
         avisos.append(("Tipos de hora de SVP no reconocidos (ignorados)", ", ".join(info["tipos_no_reconocidos"])))
     if avisos:
