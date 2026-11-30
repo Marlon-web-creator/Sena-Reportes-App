@@ -18,7 +18,7 @@ Qué se compara (por número de documento, para UN mes elegido):
 
     Reporte  : "Horas Formación Titulada Etapa Lectiva" (+ "Etapa Productiva"
                si viene en el reporte)
-    BD       : tipo "HORAS ASOCIADAS A GRUPOS" del mes elegido
+    SVP      : tipo "HORAS ASOCIADAS A GRUPOS" del mes elegido
 
 La BD solo contiene programas TITULADA, por eso NO se usa la formación
 complementaria del reporte. Las horas de INASISTENCIA y OTRAS HORAS de la BD,
@@ -29,14 +29,14 @@ El reporte no trae el mes, por eso el mes se recibe como parámetro.
 
 Además de la diferencia, el Excel de salida indica para cada instructor la
 ACCIÓN a seguir y las HORAS POR SUBIR (lo que le falta al reporte para llegar a
-lo programado en la BD).
+lo programado en SVP).
 
 Estados posibles por instructor:
     COINCIDE        horas iguales en ambos
-    REPORTE > BD    el reporte tiene más horas que la BD
-    REPORTE < BD    el reporte tiene menos horas que la BD
-    SOLO EN REPORTE el documento no aparece en la BD para ese mes
-    SOLO EN BD      el documento no aparece en el reporte
+    REPORTE > SVP   el reporte tiene más horas que SVP
+    REPORTE < SVP   el reporte tiene menos horas que SVP (hay más horas en SVP)
+    SOLO EN REPORTE el documento no aparece en SVP para ese mes
+    SOLO EN SVP     el documento no aparece en el reporte
 """
 
 from __future__ import annotations
@@ -63,10 +63,10 @@ EXTENSIONES_BD = (".xlsx", ".xlsm")
 
 # Estados (texto exacto que se escribe en el Excel)
 COINCIDE = "COINCIDE"
-REPORTE_MAYOR = "REPORTE > BD"
-REPORTE_MENOR = "REPORTE < BD"
+REPORTE_MAYOR = "REPORTE > SVP"
+REPORTE_MENOR = "REPORTE < SVP"
 SOLO_REPORTE = "SOLO EN REPORTE"
-SOLO_BD = "SOLO EN BD"
+SOLO_BD = "SOLO EN SVP"
 
 _ORDEN_ESTADOS = {
     REPORTE_MAYOR: 0, REPORTE_MENOR: 1, SOLO_BD: 2, SOLO_REPORTE: 3, COINCIDE: 4,
@@ -88,10 +88,10 @@ _TIPO_POR_DEFECTO = "HORAS ASOCIADAS A GRUPOS"
 
 # Acciones (texto exacto que se escribe en el Excel)
 ACCION_OK = "OK"
-ACCION_SUBIR = "SUBIR HORAS"
+ACCION_SUBIR = "Hay más horas en SVP que en el reporte de Sofia Plus"
 ACCION_SUBIR_TODAS = "SUBIR HORAS (no aparece en el reporte)"
-ACCION_REVISAR_EXCESO = "REVISAR: el reporte tiene más horas que la BD"
-ACCION_REVISAR_SOLO_REPORTE = "REVISAR: no tiene horas programadas en la BD"
+ACCION_REVISAR_EXCESO = "REVISAR: el reporte tiene más horas que SVP"
+ACCION_REVISAR_SOLO_REPORTE = "REVISAR: no tiene horas programadas en SVP"
 
 
 # ============================================================
@@ -475,13 +475,13 @@ def _escribir_excel(df: pd.DataFrame, resumen_filas: list[tuple], ruta: Path) ->
     # ---- Comparativo
     ws2 = wb.create_sheet("Comparativo")
     encabezados = [
-        "DOCUMENTO", "NOMBRE (REPORTE)", "NOMBRE (BD)", "TIPO VINCULACIÓN",
-        "ORIGEN (BD)",
-        "HORAS FORMACIÓN TITULADA (REPORTE)", "HORAS ASOCIADAS A GRUPOS (BD)",
-        "DIFERENCIA (REPORTE - BD)", "ESTADO", "HORAS POR SUBIR", "ACCIÓN",
-        "HORAS INASISTENCIA (BD)", "OTRAS HORAS (BD)",
+        "DOCUMENTO", "NOMBRE (REPORTE)", "NOMBRE (SVP)", "TIPO VINCULACIÓN",
+        "ORIGEN (SVP)",
+        "HORAS FORMACIÓN TITULADA (REPORTE)", "HORAS ASOCIADAS A GRUPOS (SVP)",
+        "DIFERENCIA (REPORTE - SVP)", "ESTADO", "HORAS POR SUBIR", "ACCIÓN",
+        "HORAS INASISTENCIA (SVP)", "OTRAS HORAS (SVP)",
         "HORAS FORMACIÓN COMPLEMENTARIA (REPORTE)", "HORAS ADICIONALES (REPORTE)",
-        "TOTAL HORAS INSTRUCTOR (REPORTE)", "ARCHIVO(S) BD",
+        "TOTAL HORAS INSTRUCTOR (REPORTE)", "ARCHIVO(S) SVP",
     ]
     ws2.append(encabezados)
     for c in ws2[1]:
@@ -616,15 +616,15 @@ def procesar(
         ("COMPARATIVO DE HORAS DE INSTRUCTORES",),
         ("Mes comparado", nombre_mes),
         ("Reporte", Path(archivo_reporte).name),
-        ("Excels de la BD usados", ", ".join(info["archivos_usados"])),
+        ("Excels de SVP usados", ", ".join(info["archivos_usados"])),
         ("",),
         ("Cómo se compara",),
         ("Reporte", "Horas Formación Titulada (Etapa Lectiva + Etapa Productiva)"),
-        ("BD", "HORAS ASOCIADAS A GRUPOS (del mes)"),
+        ("SVP", "HORAS ASOCIADAS A GRUPOS (del mes)"),
         ("",),
         ("Resultado",),
         ("Instructores en el reporte", resultado["total_instructores_reporte"]),
-        ("Instructores en la BD (mes)", resultado["total_instructores_bd"]),
+        ("Instructores en SVP (mes)", resultado["total_instructores_bd"]),
         (COINCIDE, resultado["total_coinciden"]),
         (REPORTE_MAYOR, resultado["total_reporte_mayor"]),
         (REPORTE_MENOR, resultado["total_reporte_menor"]),
@@ -635,7 +635,7 @@ def procesar(
         ("Total de horas por subir", horas_por_subir),
         ("",),
         ("Total horas formación titulada (todo el reporte)", horas_rep),
-        ("Total horas asociadas a grupos (toda la BD del mes)", horas_bd),
+        ("Total horas asociadas a grupos (todo SVP del mes)", horas_bd),
     ]
     if por_vinc:
         resumen += [("",), ("SOLO EN REPORTE por tipo de vinculación",)]
@@ -644,11 +644,11 @@ def procesar(
     if info["omitidos"]:
         avisos += [(f"Omitido: {o['archivo']}" + (f" [{o['hoja']}]" if o["hoja"] else ""), o["motivo"]) for o in info["omitidos"]]
     if info["documentos_en_varios_archivos"]:
-        avisos.append(("Documentos presentes en varios Excels de la BD (se sumaron)", ", ".join(info["documentos_en_varios_archivos"])))
+        avisos.append(("Documentos presentes en varios Excels de SVP (se sumaron)", ", ".join(info["documentos_en_varios_archivos"])))
     if repetidos_reporte:
         avisos.append(("Documentos repetidos en el reporte (se sumaron)", ", ".join(repetidos_reporte)))
     if info["tipos_no_reconocidos"]:
-        avisos.append(("Tipos de hora de la BD no reconocidos (ignorados)", ", ".join(info["tipos_no_reconocidos"])))
+        avisos.append(("Tipos de hora de SVP no reconocidos (ignorados)", ", ".join(info["tipos_no_reconocidos"])))
     if avisos:
         resumen += [("",), ("Avisos",)] + avisos
 
